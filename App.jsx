@@ -1,4 +1,33 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, Component } from "react";
+
+// ─── ERROR BOUNDARY ──────────────────────────────────────────────────────────
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error, info) {
+    console.error("Uncaught error in component tree:", error, info.componentStack);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{minHeight:"100vh",background:"#080b14",display:"flex",alignItems:"center",justifyContent:"center",padding:"2rem",fontFamily:"'Georgia',serif"}}>
+          <div style={{maxWidth:480,textAlign:"center"}}>
+            <div style={{fontSize:60,marginBottom:16}}>⚠️</div>
+            <h1 style={{color:"#f5c842",fontSize:28,marginBottom:8}}>Something went wrong</h1>
+            <p style={{color:"#94a3b8",fontSize:15,marginBottom:8}}>{this.state.error?.message || "An unexpected error occurred."}</p>
+            <button onClick={()=>this.setState({hasError:false,error:null})} style={{background:"linear-gradient(135deg,#6366f1,#8b5cf6)",color:"#fff",border:"none",borderRadius:12,padding:"12px 28px",fontSize:15,cursor:"pointer",fontWeight:"bold"}}>Try Again</button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 // ─── DESIGN TOKENS ──────────────────────────────────────────────────────────
 const C = {
@@ -295,6 +324,17 @@ function QuestScreen({quest,onComplete,onBack,difficulty}){
   const [answers,setAnswers]=useState([]);
   const [startTime]=useState(Date.now());
   const [showResult,setShowResult]=useState(false);
+  if(!quest?.questions?.length){
+    return(
+      <div style={{minHeight:"100vh",background:"#080b14",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Georgia',serif"}}>
+        <div style={{textAlign:"center"}}>
+          <div style={{fontSize:48,marginBottom:12}}>⚠️</div>
+          <p style={{color:"#ef4444",fontSize:16}}>This quest has no questions.</p>
+          <button onClick={onBack} style={{marginTop:16,background:"rgba(255,255,255,.08)",border:"none",color:"#94a3b8",borderRadius:8,padding:"10px 20px",cursor:"pointer",fontSize:14}}>← Back</button>
+        </div>
+      </div>
+    );
+  }
   const q=quest.questions[currentQ];
   const totalQ=quest.questions.length;
   function handleAnswer(idx){if(answered)return;setSelected(idx);setAnswered(true);setAnswers(p=>[...p,{correct:idx===q.correct}]);}
@@ -554,9 +594,9 @@ function StockSimulatorGame({onClose}){
     if(year>=events.length)return;
     const ev=events[year];
     let newP=portfolio,outcome="";
-    if(choice==="stay"){newP=portfolio*(1+ev.return);outcome=`${ev.return>=0?"+":""}${Math.round(ev.return*100)}% → $${Math.round(newP).toLocaleString()}`;}
-    else if(choice==="sell"){newP=0;outcome=`Sold all. Cash: $${Math.round(portfolio).toLocaleString()}`;}
-    else{newP=(portfolio+1000)*(1+ev.return);outcome=`Bought +$1K. ${ev.return>=0?"+":""}${Math.round(ev.return*100)}% → $${Math.round(newP).toLocaleString()}`;}
+    if(choice==="stay"){newP=Math.max(0,portfolio*(1+ev.return));outcome=`${ev.return>=0?"+":""}${Math.round(ev.return*100)}% → $${Math.round(newP).toLocaleString()}`;}
+    else if(choice==="sell"){newP=portfolio;outcome=`Sold everything and moved to cash: $${Math.round(portfolio).toLocaleString()}. (Sitting out this year.)`;}//portfolio stays as cash — no market exposure this year
+    else{newP=Math.max(0,(portfolio+1000)*(1+ev.return));outcome=`Bought +$1K. ${ev.return>=0?"+":""}${Math.round(ev.return*100)}% → $${Math.round(newP).toLocaleString()}`;}
     setPortfolio(newP);
     setLog(p=>[...p,{year:year+1,event:ev.event,type:ev.type,choice,outcome}]);
     setYear(y=>y+1);
@@ -674,7 +714,13 @@ function FICalculatorGame({onClose}){
   const fiNumber=annualExpenses*25;
   const annualSavings=savings*12;
   const remaining=fiNumber-currentSavings;
-  const yearsToFI=remaining>0?Math.log(fiNumber/currentSavings)/Math.log(1+annualSavings/currentSavings+(returnRate/100)):0;
+  let yearsToFI=0;
+  if(remaining>0&&currentSavings>0){
+    const growthBase=1+annualSavings/currentSavings+(returnRate/100);
+    yearsToFI=growthBase>1?Math.log(fiNumber/currentSavings)/Math.log(growthBase):Infinity;
+  }else if(remaining>0&&currentSavings===0&&annualSavings>0){
+    yearsToFI=Math.ceil(remaining/annualSavings);
+  }
   return(
     <div style={{padding:"1.5rem",color:"#e2e8f0",fontFamily:"Georgia,serif"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
@@ -971,6 +1017,13 @@ export default function App(){
   function showNotification(msg,type="info"){setNotification({msg,type});setTimeout(()=>setNotification(null),3500);}
 
   function completeQuest(result){
+    if(!result||typeof result.xp!=="number"||typeof result.gold!=="number"||typeof result.score!=="number"||!result.questId){
+      console.error("completeQuest called with invalid result:",result);
+      setActiveQuest(null);
+      setView("dashboard");
+      showNotification("Quest result was invalid. Rewards could not be applied.","error");
+      return;
+    }
     setActiveQuest(null);
     const ns={...gameState};
     ns.xp+=result.xp;
@@ -1021,13 +1074,20 @@ export default function App(){
   }
 
   function unlockSkill(skillId,cost){
-    if(gameState.skillPoints<cost)return;
+    if(gameState.skillPoints<cost){
+      showNotification(`Not enough skill points (need ${cost}, have ${gameState.skillPoints}).`,"error");
+      return;
+    }
+    if(gameState.unlockedSkills.includes(skillId)){
+      showNotification("Skill already unlocked.","error");
+      return;
+    }
     setGameState(s=>({...s,skillPoints:s.skillPoints-cost,unlockedSkills:[...s.unlockedSkills,skillId]}));
     showNotification(`🌟 Skill unlocked!`,"success");
   }
 
-  if(!gameStarted)return<CharacterCreation onStart={(p)=>{setPlayer(p);setGameStarted(true);}}/>;
-  if(activeQuest)return<QuestScreen quest={activeQuest} onComplete={completeQuest} onBack={()=>setActiveQuest(null)} difficulty={player?.difficulty}/>;
+  if(!gameStarted)return<ErrorBoundary><CharacterCreation onStart={(p)=>{setPlayer(p);setGameStarted(true);}}/></ErrorBoundary>;
+  if(activeQuest)return<ErrorBoundary><QuestScreen quest={activeQuest} onComplete={completeQuest} onBack={()=>setActiveQuest(null)} difficulty={player?.difficulty}/></ErrorBoundary>;
 
   const availableQuests=QUESTS.filter(q=>!gameState.completedQuests.includes(q.id)&&q.requiredLevel<=gameState.level);
   const completedQuests=QUESTS.filter(q=>gameState.completedQuests.includes(q.id));
@@ -1054,6 +1114,7 @@ export default function App(){
   };
 
   return(
+    <ErrorBoundary>
     <div style={{...s.page,display:"flex",flexDirection:"column"}}>
       <style>{`@keyframes slideIn{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:translateX(0)}}@keyframes popIn{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:scale(1)}}`}</style>
       {/* Top bar */}
@@ -1087,7 +1148,7 @@ export default function App(){
 
       {/* Notifications */}
       {notification&&(
-        <div style={{position:"fixed",top:66,right:20,zIndex:1000,background:notification.type==="success"?"rgba(16,185,129,.9)":"rgba(99,102,241,.9)",color:"#fff",borderRadius:12,padding:"11px 18px",fontWeight:"bold",backdropFilter:"blur(10px)",border:"1px solid rgba(255,255,255,.2)",maxWidth:320,animation:"slideIn .3s ease"}}>
+        <div style={{position:"fixed",top:66,right:20,zIndex:1000,background:notification.type==="success"?"rgba(16,185,129,.9)":notification.type==="error"?"rgba(239,68,68,.9)":"rgba(99,102,241,.9)",color:"#fff",borderRadius:12,padding:"11px 18px",fontWeight:"bold",backdropFilter:"blur(10px)",border:"1px solid rgba(255,255,255,.2)",maxWidth:320,animation:"slideIn .3s ease"}}>
           {notification.msg}
         </div>
       )}
@@ -1327,7 +1388,17 @@ export default function App(){
 
           {/* DAILY CHALLENGES */}
           {view==="dailies"&&(
-            <DailyChallenges gameState={gameState} onClaimChallenge={()=>{}}/>
+            <DailyChallenges gameState={gameState} onClaimChallenge={(challenge)=>{
+              if(!challenge)return;
+              const xpReward=challenge.xp||0;
+              const goldReward=challenge.gold||0;
+              setGameState(s=>({
+                ...s,
+                xp:s.xp+xpReward,
+                gold:s.gold+goldReward,
+              }));
+              showNotification(`Challenge claimed! +${xpReward} XP, +${goldReward} Gold`,"success");
+            }}/>
           )}
 
           {/* ACHIEVEMENTS */}
@@ -1434,5 +1505,6 @@ export default function App(){
         </div>
       </div>
     </div>
+    </ErrorBoundary>
   );
 }

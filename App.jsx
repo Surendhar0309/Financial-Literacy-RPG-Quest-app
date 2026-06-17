@@ -223,6 +223,11 @@ const INITIAL_STATE = {
 };
 
 // ─── CHARACTER CREATION ───────────────────────────────────────────────────────
+const MAX_NAME_LENGTH=30;
+function sanitizeName(raw){
+  return raw.replace(/[^a-zA-Z0-9 _-]/g,"").slice(0,MAX_NAME_LENGTH);
+}
+
 function CharacterCreation({onStart}){
   const [name,setName]=useState("");
   const [difficulty,setDifficulty]=useState("normal");
@@ -254,7 +259,7 @@ function CharacterCreation({onStart}){
           <div style={{animation:"fadeIn .4s"}}>
             <div style={{background:"rgba(255,255,255,.05)",borderRadius:16,padding:"2rem",border:"1px solid rgba(255,255,255,.1)",marginBottom:20}}>
               <label style={{color:"#c4b5fd",fontSize:12,display:"block",marginBottom:12,textAlign:"left",letterSpacing:2,textTransform:"uppercase"}}>Your Hero's Name</label>
-              <input value={name} onChange={e=>setName(e.target.value)} onKeyDown={e=>e.key==="Enter"&&name.trim()&&setStep(1)} placeholder="Enter your name..." style={{width:"100%",background:"rgba(255,255,255,.08)",border:"1px solid rgba(255,255,255,.2)",borderRadius:10,padding:"13px 16px",color:"#fff",fontSize:18,boxSizing:"border-box",outline:"none",fontFamily:"inherit"}}/>
+              <input value={name} onChange={e=>setName(sanitizeName(e.target.value))} onKeyDown={e=>e.key==="Enter"&&name.trim()&&setStep(1)} placeholder="Enter your name..." maxLength={MAX_NAME_LENGTH} style={{width:"100%",background:"rgba(255,255,255,.08)",border:"1px solid rgba(255,255,255,.2)",borderRadius:10,padding:"13px 16px",color:"#fff",fontSize:18,boxSizing:"border-box",outline:"none",fontFamily:"inherit"}}/>
             </div>
             <button onClick={()=>name.trim()&&setStep(1)} disabled={!name.trim()} style={{background:name.trim()?"linear-gradient(135deg,#6366f1,#8b5cf6)":"rgba(255,255,255,.1)",color:"#fff",border:"none",borderRadius:12,padding:"14px 40px",fontSize:17,cursor:name.trim()?"pointer":"not-allowed",width:"100%",fontWeight:"bold",letterSpacing:.5}}>
               Continue →
